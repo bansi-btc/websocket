@@ -10,7 +10,6 @@ export class WebSocketManager {
   private url = "wss://stream.binance.com:9443/ws";
   private static instance: WebSocketManager;
   private socket: WebSocket | null = null;
-  private pendingMessages: WSMessage[] = [];
   private subscriptions: Map<string, Array<(res: TWSResponse) => void>>;
   private reconnectAttempts = 0;
   private readonly MAX_RETRIES = 5;
@@ -34,12 +33,15 @@ export class WebSocketManager {
     this.socket = new WebSocket(this.url);
 
     this.socket.onopen = () => {
-      const queued = [...this.pendingMessages];
-      this.pendingMessages = [];
-
-      queued.forEach((message) => {
-        this.socket?.send(JSON.stringify(message));
+      this.subscriptions.forEach((_, key) => {
+        this.send({
+          method: "SUBSCRIBE",
+          params: [`${key}@ticker`],
+          id: Date.now(),
+        });
       });
+
+      this.reconnectAttempts = 0;
 
       console.log("[WS] Connected");
     };
@@ -62,6 +64,7 @@ export class WebSocketManager {
     this.socket.onclose = () => {
       console.log("[WS] Closed");
       this.socket = null;
+      this.reconnect();
     };
   }
 
@@ -79,8 +82,6 @@ export class WebSocketManager {
   send(message: WSMessage): void {
     if (this.socket?.readyState === WebSocket.OPEN) {
       this.socket.send(JSON.stringify(message));
-    } else {
-      this.pendingMessages.push(message);
     }
   }
 
@@ -117,9 +118,7 @@ export class WebSocketManager {
     };
   }
 
-  close(): void {
+  forceClose(): void {
     this.socket?.close();
-    this.socket = null;
-    this.reconnect();
   }
 }
